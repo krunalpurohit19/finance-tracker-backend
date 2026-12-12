@@ -78,6 +78,7 @@ class MySqlIntegrationTest {
     @Autowired AccountRecoveryService recovery;
     @Autowired PublicPagesController pages;
     @Autowired UserRepository users;
+    @Autowired com.financetracker.api.service.ExportService export;
     @MockitoBean Mailer mailer; // capture the emailed codes instead of sending them
 
     String userId;
@@ -224,6 +225,59 @@ class MySqlIntegrationTest {
         assertThat(users.findById(userId).orElseThrow().getDeletedAt()).isNull();
         assertThat(pages.deleteAccount(email, "long-enough-password")).contains("Your account is deleted");
         assertThat(users.findById(userId).orElseThrow().getDeletedAt()).isNotNull();
+    }
+
+    @Test
+    void aDeletedAccountFreesItsEmailButKeepsItsRows() {
+        String food = categories.list(userId, CategoryKind.EXPENSE, false).get(0).id();
+        tx(TransactionType.EXPENSE, "10", bank, null, food);
+        assertThat(pages.deleteAccount(email, "long-enough-password")).contains("Your account is deleted");
+
+        SignUpRequest again = new SignUpRequest();
+        again.setName("Again");
+        again.setEmail(email.toUpperCase()); // the unique key stays case-insensitive
+        again.setPassword("another-long-password");
+        String newId = auth.signUp(again).getUser().getId();
+        assertThat(newId).isNotEqualTo(userId);
+
+        // soft delete: the old user and its ledger are still there
+        assertThat(users.findById(userId).orElseThrow().getDeletedAt()).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE user_id = ?", Long.class, userId)).isEqualTo(1);
+
+        // sign-in reaches the new account; a second active account with the address is refused
+        SignInRequest in = new SignInRequest();
+        in.setEmail(email);
+        in.setPassword("another-long-password");
+        assertThat(auth.signIn(in).getUser().getId()).isEqualTo(newId);
+        assertThatThrownBy(() -> auth.signUp(again)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO users (id, email, email_verified) VALUES (?, ?, 0)", UUID.randomUUID().toString(), email))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void exportWritesEveryLiveTransaction() throws Exception {
+        String food = categories.list(userId, CategoryKind.EXPENSE, false).get(0).id();
+        tx(TransactionType.EXPENSE, "500.25", bank, null, food);
+        tx(TransactionType.TRANSFER, "400", bank, cash, null);
+        String gone = tx(TransactionType.INCOME, "9", bank, null, null);
+        transactions.remove(userId, gone);
+
+        var csv = new java.io.StringWriter();
+        export.writeCsv(userId, csv);
+        String[] lines = csv.toString().split("\r\n");
+        assertThat(lines).hasSize(3); // header + the two live rows
+        assertThat(lines[0]).startsWith("occurredOn,type,amount,");
+        assertThat(csv.toString()).contains("2026-03-09,EXPENSE,500.2500,INR,500.2500,INR,Bank,,,,")
+                .contains("2026-03-09,TRANSFER,400.0000,INR,400.0000,INR,Bank,Cash,").doesNotContain("INCOME");
+
+        var json = new java.io.ByteArrayOutputStream();
+        export.writeJson(users.findById(userId).orElseThrow(), json);
+        var tree = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json.toByteArray());
+        assertThat(tree.get("transactions")).hasSize(2);
+        assertThat(tree.get("transactions").get(0).get("amount").isTextual()).isTrue();
+        assertThat(tree.get("accounts")).hasSize(2);
+        assertThat(tree.has("settings")).isTrue();
     }
 
     private String lastEmailedCode() {

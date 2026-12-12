@@ -27,8 +27,6 @@ class SoftDeleteInvariantTest {
                     "idempotency: a deleted occurrence must not be generated again (uk_tx_recurring_occurrence)",
             "ExchangeRateRepository.findByUserIdAndFromCurrencyAndToCurrencyAndEffectiveFrom",
                     "upsert revives a soft-deleted rate (uk_exchange_rates covers deleted rows)",
-            "UserRepository.findByEmail", "sign-in rejects deleted users itself; emails stay unique across them",
-            "UserRepository.existsByEmail", "emails stay unique across deleted users (uk_users_email)",
             "RefreshTokenRepository.*", "refresh_tokens has no deleted_at (session credentials)",
             "UserSettingsRepository.*", "user_settings has no deleted_at (1:1 with users)",
             "EmailCodeRepository.*", "email_codes has no deleted_at (one-time codes; used_at retires them)",

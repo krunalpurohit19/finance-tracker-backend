@@ -62,7 +62,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse signUp(SignUpRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmailAndDeletedAtIsNull(request.getEmail())) {
             throw ApiException.conflict("An account with that email already exists");
         }
 
@@ -83,12 +83,8 @@ public class AuthService {
 
     @Transactional
     public AuthResponse signIn(SignInRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmailAndDeletedAtIsNull(request.getEmail())
                 .orElseThrow(() -> ApiException.unauthenticated("Invalid email or password"));
-
-        if (user.getDeletedAt() != null) {
-            throw ApiException.unauthenticated("Invalid email or password");
-        }
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             throw ApiException.unauthenticated("Invalid email or password");

@@ -56,7 +56,7 @@ public class AccountRecoveryService {
     /** Answers the same whether or not the address has an account. */
     @Transactional
     public void requestPasswordReset(String email) {
-        userRepo.findByEmail(email).filter(u -> u.getDeletedAt() == null).ifPresent(user ->
+        userRepo.findByEmailAndDeletedAtIsNull(email).ifPresent(user ->
                 issue(user, Purpose.RESET_PASSWORD, "Your password reset code",
                         "Use this code to reset your Finance Tracker password: %s\n\n"
                                 + "It expires in 15 minutes. If you didn't ask for it, ignore this email."));
@@ -65,7 +65,7 @@ public class AccountRecoveryService {
     /** A wrong guess is counted even though the request fails, hence noRollbackFor. */
     @Transactional(noRollbackFor = ApiException.class)
     public void resetPassword(ResetPasswordRequest req) {
-        User user = userRepo.findByEmail(req.email()).filter(u -> u.getDeletedAt() == null)
+        User user = userRepo.findByEmailAndDeletedAtIsNull(req.email())
                 .orElseThrow(AccountRecoveryService::badCode);
         redeem(user, Purpose.RESET_PASSWORD, req.code());
         user.setPassword(passwordEncoder.encode(req.password()));

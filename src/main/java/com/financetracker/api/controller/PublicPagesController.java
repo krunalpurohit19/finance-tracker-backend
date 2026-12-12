@@ -46,7 +46,7 @@ public class PublicPagesController {
     public String deleteAccount(@RequestParam String email, @RequestParam String password) {
         boolean deleted = false;
         try {
-            User user = userRepo.findByEmail(email.strip()).filter(u -> u.getDeletedAt() == null).orElse(null);
+            User user = userRepo.findByEmailAndDeletedAtIsNull(email.strip()).orElse(null);
             if (user != null) {
                 settingsService.deleteAccount(user.getId(), new DeleteAccountRequest(password, "DELETE"));
                 deleted = true;
